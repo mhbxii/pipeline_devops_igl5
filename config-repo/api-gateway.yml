@@ -1,0 +1,80 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:5173"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            allowCredentials: true
+      routes:
+        # Routes spécifiques event-service (chaos, legacy /event/**, actuator)
+        - id: event-service-chaos
+          uri: lb://event-service
+          predicates:
+            - Path=/api/events/chaos/**
+          filters:
+            - StripPrefix=2
+        - id: event-service-legacy
+          uri: lb://event-service
+          predicates:
+            - Path=/api/events/event/**
+          filters:
+            - StripPrefix=2
+        - id: event-service-actuator
+          uri: lb://event-service
+          predicates:
+            - Path=/api/events/actuator/**
+          filters:
+            - StripPrefix=2
+        # Route principale event-service (/api/events/** -> /events/**)
+        - id: event-service
+          uri: lb://event-service
+          predicates:
+            - Path=/api/events/**
+          filters:
+            - StripPrefix=1
+
+        # Routes reservation-service
+        - id: reservation-service-actuator
+          uri: lb://reservation-service
+          predicates:
+            - Path=/api/reservations/actuator/**
+          filters:
+            - StripPrefix=2
+        - id: reservation-service
+          uri: lb://reservation-service
+          predicates:
+            - Path=/api/reservations/**
+          filters:
+            - StripPrefix=1
+
+        # Routes event-cqrs-service
+        - id: event-cqrs-service-actuator
+          uri: lb://event-cqrs-service
+          predicates:
+            - Path=/api/cqrs/actuator/**
+          filters:
+            - StripPrefix=2
+        - id: event-cqrs-service
+          uri: lb://event-cqrs-service
+          predicates:
+            - Path=/api/cqrs/**
+          filters:
+            - StripPrefix=1

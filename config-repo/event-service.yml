@@ -1,0 +1,75 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: event-service
+  mvc:
+    format:
+      date: yyyy-MM-dd
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/event_db?createDatabaseIfNotExist=true&useUnicode=true&serverTimezone=UTC
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root}
+  jpa:
+    show-sql: true
+    hibernate:
+      ddl-auto: update
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+chaos:
+  enabled: true
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true
+    ratelimiters:
+      enabled: true
+
+resilience4j:
+  circuitbreaker:
+    circuitBreakerAspectOrder: 1
+    instances:
+      eventService:
+        registerHealthIndicator: true
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        ignoreExceptions:
+          - tn.esprit.eventsproject.exception.ResourceNotFoundException
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
+  retry:
+    retryAspectOrder: 2
+    instances:
+      eventService:
+        maxAttempts: 3
+        waitDuration: 500ms
+        ignoreExceptions:
+          - tn.esprit.eventsproject.exception.ResourceNotFoundException
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
+  ratelimiter:
+    rateLimiterAspectOrder: 3
+    instances:
+      eventService:
+        limitForPeriod: 5
+        limitRefreshPeriod: 1s
+        timeoutDuration: 0
+  timelimiter:
+    instances:
+      eventService:
+        timeoutDuration: 5s
+        cancelRunningFuture: true
+
+logging:
+  level:
+    tn.esprit.eventsproject: DEBUG

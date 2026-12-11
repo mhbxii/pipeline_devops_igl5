@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestTemplate;
 import tn.esprit.reservationservice.dto.ChaosTestResultDTO;
 import tn.esprit.reservationservice.dto.EventRemoteDTO;
+import tn.esprit.reservationservice.service.RealDockerChaosService;
 import tn.esprit.reservationservice.service.ResilientEventGateway;
 
 import java.util.LinkedHashMap;
@@ -30,6 +31,7 @@ import java.util.Map;
 public class ChaosTestController {
 
     private final ResilientEventGateway resilientEventGateway;
+    private final RealDockerChaosService realDockerChaosService;
     private final RestTemplate restTemplate = new RestTemplate();
 
     @Autowired(required = false)
@@ -49,6 +51,19 @@ public class ChaosTestController {
             @RequestParam(value = "eventId", defaultValue = "1") Integer eventId,
             @RequestParam(value = "applyChaos", defaultValue = "true") boolean applyChaos) {
         return runScenario(scenario, eventId, applyChaos);
+    }
+
+    @PostMapping("/chaos/real/{scenario}")
+    public ChaosTestResultDTO testRealScenario(
+            @PathVariable("scenario") String scenario,
+            @RequestParam(value = "eventId", defaultValue = "1") Integer eventId) {
+        RealDockerChaosService.Restoration restoration =
+                realDockerChaosService.begin(scenario);
+        try {
+            return runScenario(scenario, eventId, false);
+        } finally {
+            restoration.restore();
+        }
     }
 
     @PostMapping("/chaos/mode")

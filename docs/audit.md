@@ -3,6 +3,8 @@
 Date : 01/12/2026  
 Dépôt audité : `eventsProject/` (branche Git `event`, remote `origin`)
 
+> **Document historique :** cet audit décrit l'état initial et son plan de migration; plusieurs écarts ci-dessous ont depuis été implémentés. Pour le lancement actuel, les tests de défaillances, les résultats attendus et les limites connues, consulter [le guide de démonstration](./guide-demonstration.md).
+
 ---
 
 ## 1. Vue d'ensemble de l'existant

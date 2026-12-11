@@ -8,9 +8,11 @@ spring:
     format:
       date: yyyy-MM-dd
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/event_db?createDatabaseIfNotExist=true&useUnicode=true&serverTimezone=UTC
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/event_db?createDatabaseIfNotExist=true&useUnicode=true&serverTimezone=UTC&connectTimeout=3000&socketTimeout=5000
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:root}
+    hikari:
+      connection-timeout: 5000
   jpa:
     show-sql: true
     hibernate:

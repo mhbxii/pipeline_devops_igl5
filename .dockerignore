@@ -5,5 +5,6 @@
 .env
 settings.xml
 *.iml
-target/*
-!target/app.jar
+**/target
+**/node_modules
+frontend/dist

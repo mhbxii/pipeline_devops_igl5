@@ -1,21 +1,57 @@
 services:
-  mysql:
+  mysql-event:
     image: mysql:8.0
-    container_name: events_mysql
+    container_name: events_mysql_event
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
       MYSQL_DATABASE: event_db
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
-      - mysql_data:/var/lib/mysql
-      - ./mysql-init:/docker-entrypoint-initdb.d
+      - event_mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
-      interval: 10s
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 20s
+
+  mysql-reservation:
+    image: mysql:8.0
+    container_name: events_mysql_reservation
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: reservation_db
+    ports:
+      - "3308:3306"
+    volumes:
+      - reservation_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  mysql-cqrs:
+    image: mysql:8.0
+    container_name: events_mysql_cqrs
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: event_cqrs_db
+    ports:
+      - "3309:3306"
+    volumes:
+      - cqrs_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
 
   zipkin:
     image: openzipkin/zipkin:latest
@@ -24,37 +60,8 @@ services:
     ports:
       - "9411:9411"
 
-  prometheus:
-    image: prom/prometheus:latest
-    container_name: events_prometheus
-    restart: unless-stopped
-    ports:
-      - "9090:9090"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
-  grafana:
-    image: grafana/grafana:latest
-    container_name: events_grafana
-    restart: unless-stopped
-    ports:
-      - "3000:3000"
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes:
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
-      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana_data:/var/lib/grafana
-    depends_on:
-      - prometheus
-
   axon-server:
-    image: axoniq/axonserver:latest
+    image: axoniq/axonserver:4.6.11
     container_name: events_axon_server
     restart: unless-stopped
     ports:
@@ -67,8 +74,269 @@ services:
       - axon_data:/axonserver/data
       - axon_events:/axonserver/events
 
+  config-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: config-server
+        SERVICE_PORT: 8888
+    image: events-config-server:local
+    container_name: events_config_server
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8888
+      EUREKA_URI: http://eureka-server:8761/eureka/
+    ports:
+      - "8888:8888"
+    volumes:
+      - ../config-repo:/app/config-repo:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8888/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+
+  eureka-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: eureka-server
+        SERVICE_PORT: 8761
+    image: events-eureka-server:local
+    container_name: events_eureka_server
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8761
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_URI: http://eureka-server:8761/eureka/
+    ports:
+      - "8761:8761"
+    depends_on:
+      config-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 45s
+
+  event-service-1:
+    cap_add:
+      - NET_ADMIN
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: event-service
+        SERVICE_PORT: 8081
+    image: events-event-service:local
+    container_name: events_event_service_1
+    restart: unless-stopped
+    environment:
+      PORT: 8081
+      EUREKA_INSTANCE_INSTANCE_ID: event-service:instance-1
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      CONFIG_SERVER_URL: http://config-server:8888
+      MYSQL_HOST: mysql-event
+      MYSQL_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8081:8081"
+    depends_on:
+      mysql-event:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+
+  event-service-2:
+    cap_add:
+      - NET_ADMIN
+    image: events-event-service:local
+    container_name: events_event_service_2
+    restart: unless-stopped
+    environment:
+      PORT: 8082
+      EUREKA_INSTANCE_INSTANCE_ID: event-service:instance-2
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      CONFIG_SERVER_URL: http://config-server:8888
+      MYSQL_HOST: mysql-event
+      MYSQL_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+    ports:
+      - "8082:8082"
+    depends_on:
+      mysql-event:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+
+  reservation-service:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: reservation-service
+        SERVICE_PORT: 8083
+    image: events-reservation-service:local
+    container_name: events_reservation_service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8083
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      CONFIG_SERVER_URL: http://config-server:8888
+      MYSQL_HOST: mysql-reservation
+      MYSQL_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      CHAOS_BAD_URL: http://bad-host.invalid:59999
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8083:8083"
+    depends_on:
+      mysql-reservation:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      event-service-1:
+        condition: service_started
+      event-service-2:
+        condition: service_started
+      zipkin:
+        condition: service_started
+
+  event-cqrs-service:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: event-cqrs-service
+        SERVICE_PORT: 8084
+    image: events-event-cqrs-service:local
+    container_name: events_event_cqrs_service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8084
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      CONFIG_SERVER_URL: http://config-server:8888
+      MYSQL_HOST: mysql-cqrs
+      MYSQL_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      AXON_SERVER: axon-server:8124
+    ports:
+      - "8084:8084"
+    depends_on:
+      mysql-cqrs:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      axon-server:
+        condition: service_started
+      zipkin:
+        condition: service_started
+
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: api-gateway
+        SERVICE_PORT: 8080
+    image: events-api-gateway:local
+    container_name: events_api_gateway
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      CONFIG_SERVER_URL: http://config-server:8888
+      GATEWAY_AUTH_USERNAME: ${GATEWAY_AUTH_USERNAME:-demo}
+      GATEWAY_AUTH_PASSWORD: ${GATEWAY_AUTH_PASSWORD:-demo}
+    ports:
+      - "8085:8080"
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    image: events-frontend:local
+    container_name: events_frontend
+    restart: unless-stopped
+    environment:
+      VITE_GATEWAY_URL: http://localhost:8085
+    ports:
+      - "5173:5173"
+    depends_on:
+      api-gateway:
+        condition: service_started
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: events_prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - api-gateway
+      - event-service-1
+      - event-service-2
+      - reservation-service
+      - event-cqrs-service
+      - eureka-server
+      - config-server
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: events_grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 volumes:
-  mysql_data:
+  event_mysql_data:
+  reservation_mysql_data:
+  cqrs_mysql_data:
   grafana_data:
   axon_data:
   axon_events:

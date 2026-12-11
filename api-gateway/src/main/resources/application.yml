@@ -14,3 +14,8 @@ eureka:
   instance:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
+
+app:
+  security:
+    username: ${GATEWAY_AUTH_USERNAME:demo}
+    password: ${GATEWAY_AUTH_PASSWORD:demo}

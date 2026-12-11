@@ -40,3 +40,8 @@ build/
 crash.log
 terraform.tfvars
 
+### Local credentials and frontend build output ###
+settings.xml
+frontend/node_modules/
+frontend/dist/
+

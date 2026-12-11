@@ -1,0 +1,130 @@
+{
+  "info": {
+    "_postman_id": "bc04a0d4-8e98-4e31-bf83-347f4a8d24de",
+    "name": "Events Microservices - Résilience et CQRS",
+    "description": "Scénarios d'architecture, Chaos, Load Balancing et CQRS via le Gateway sécurisé.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "basic",
+    "basic": [
+      { "key": "username", "value": "{{gatewayUser}}", "type": "string" },
+      { "key": "password", "value": "{{gatewayPassword}}", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "gateway", "value": "http://localhost:8080" },
+    { "key": "gatewayUser", "value": "demo" },
+    { "key": "gatewayPassword", "value": "demo" },
+    { "key": "eventId", "value": "1" },
+    { "key": "cqrsId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Découverte et santé",
+      "item": [
+        {
+          "name": "Instances Eureka",
+          "request": { "method": "GET", "url": "{{gateway}}/api/gateway/services" }
+        },
+        {
+          "name": "Santé event-service",
+          "request": { "method": "GET", "url": "{{gateway}}/api/events/actuator/health" }
+        },
+        {
+          "name": "Métriques Prometheus event-service",
+          "request": { "method": "GET", "url": "{{gateway}}/api/events/actuator/prometheus" }
+        }
+      ]
+    },
+    {
+      "name": "Résilience et Chaos",
+      "item": [
+        {
+          "name": "Indisponibilité",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/chaos/test/AVAILABILITY?eventId={{eventId}}&applyChaos=true" }
+        },
+        {
+          "name": "Latence supérieure à 5 secondes",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/chaos/test/LATENCY?eventId={{eventId}}&applyChaos=true" }
+        },
+        {
+          "name": "Réponse corrompue",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/chaos/test/CORRUPT?eventId={{eventId}}&applyChaos=true" }
+        },
+        {
+          "name": "Dépendance DB_DOWN simulée",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/chaos/test/DB_DOWN?eventId={{eventId}}&applyChaos=true" }
+        },
+        {
+          "name": "URL réseau invalide",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/chaos/bad-url" }
+        },
+        {
+          "name": "Réinitialiser le mode Chaos",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"type\":\"NONE\",\"latencyMs\":0,\"errorRate\":1}" },
+            "url": "{{gateway}}/api/events/chaos/mode"
+          }
+        },
+        {
+          "name": "Réinitialiser le Circuit Breaker",
+          "request": { "method": "POST", "url": "{{gateway}}/api/reservations/resilience/reset" }
+        },
+        {
+          "name": "Rate Limiter (appel individuel)",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/rate-limit-test" }
+        }
+      ]
+    },
+    {
+      "name": "Load Balancing",
+      "item": [
+        {
+          "name": "20 appels répartis sur les instances",
+          "request": { "method": "GET", "url": "{{gateway}}/api/reservations/lb-test?calls=20&eventId={{eventId}}" }
+        }
+      ]
+    },
+    {
+      "name": "CQRS / Axon",
+      "item": [
+        {
+          "name": "Créer événement CQRS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('cqrsId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"titre\":\"Test résilience\",\"description\":\"Créé depuis Postman\",\"dateDebut\":\"2027-01-15\",\"dateFin\":\"2027-01-16\",\"cout\":25.5,\"capacite\":50}"
+            },
+            "url": "{{gateway}}/api/cqrs/events"
+          }
+        },
+        {
+          "name": "Lire le modèle de lecture",
+          "request": { "method": "GET", "url": "{{gateway}}/api/cqrs/events" }
+        },
+        {
+          "name": "Lire l'historique Axon",
+          "request": { "method": "GET", "url": "{{gateway}}/api/cqrs/events/{{cqrsId}}/history" }
+        }
+      ]
+    }
+  ]
+}

@@ -6,29 +6,29 @@ scrape_configs:
   - job_name: 'api-gateway'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8080']
+      - targets: ['api-gateway:8080']
 
   - job_name: 'event-service'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8081', 'host.docker.internal:8082']
+      - targets: ['event-service-1:8081', 'event-service-2:8082']
 
   - job_name: 'reservation-service'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8083']
+      - targets: ['reservation-service:8083']
 
   - job_name: 'event-cqrs-service'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8084']
+      - targets: ['event-cqrs-service:8084']
 
   - job_name: 'eureka-server'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8761']
+      - targets: ['eureka-server:8761']
 
   - job_name: 'config-server'
     metrics_path: '/actuator/prometheus'
     static_configs:
-      - targets: ['host.docker.internal:8888']
+      - targets: ['config-server:8888']
